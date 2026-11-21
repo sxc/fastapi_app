@@ -1,9 +1,11 @@
+import asyncio
 from typing import List, Optional
 
 from app.models import Product, ProductCreate
 
 products = []
 next_id = 1
+SLOW_OPERATION_SECONDS = 1
 
 
 def create_product(product: ProductCreate) -> Product:
@@ -23,6 +25,11 @@ def get_product(product_id: int) -> Optional[Product]:
         if product.id == product_id:
             return product
     return None
+
+
+async def get_product_slowly(product_id: int) -> Optional[Product]:
+    await asyncio.sleep(SLOW_OPERATION_SECONDS)
+    return get_product(product_id)
 
 
 def update_product(product_id: int, updated: ProductCreate) -> Optional[Product]:
