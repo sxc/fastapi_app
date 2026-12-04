@@ -1,12 +1,13 @@
 from typing import List
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
+from app.auth import get_current_user, require_admin
 from app.models import Product, ProductCreate
 from app.services import product_service
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(get_current_user)])
 
 
 @router.post("/products", response_model=Product, status_code=201)
@@ -63,7 +64,7 @@ def update_product(product_id: int, updated: ProductCreate) -> Product:
     return updated_product
 
 
-@router.delete("/products/{product_id}")
+@router.delete("/products/{product_id}", dependencies=[Depends(require_admin)])
 def delete_product(product_id: int) -> dict:
     if not product_service.delete_product(product_id):
         raise HTTPException(status_code=404, detail=f"Product with id {product_id} not found")
