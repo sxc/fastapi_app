@@ -15,7 +15,24 @@ class Base(DeclarativeBase):
     pass
 
 
+DEFAULT_USERS = (("admin", "secret", "admin"),)
+
+
 def init_db() -> None:
-    from app import db_models  # noqa: F401
+    """仅用于测试与本地初始化；生产请用 alembic upgrade head。"""
+    from app import db_models
+    from app.services.auth_service import hash_password
 
     Base.metadata.create_all(bind=engine)
+    with SessionLocal() as db:
+        for username, password, role in DEFAULT_USERS:
+            exists = db.query(db_models.UserDB).filter_by(username=username).first()
+            if exists is None:
+                db.add(
+                    db_models.UserDB(
+                        username=username,
+                        password_hash=hash_password(password),
+                        role=role,
+                    )
+                )
+        db.commit()

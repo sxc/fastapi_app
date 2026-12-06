@@ -29,7 +29,7 @@ class ApiSmokeTest(unittest.TestCase):
         return response.json()["access_token"]
 
     def _non_admin_token(self) -> str:
-        # DEMO_USERS only has admin, so mint a viewer token to reach the 403 branch.
+        # users 表里只有 admin，铸造一个 viewer token 才能经 HTTP 触发 403 分支。
         return create_token("viewer")
 
     def test_health_is_public(self) -> None:
@@ -58,6 +58,48 @@ class ApiSmokeTest(unittest.TestCase):
     def test_login_requires_password(self) -> None:
         response = self.client.post("/auth/login", json={"username": "admin"})
         self.assertEqual(response.status_code, 422)
+
+    def test_logout_invalidates_token(self) -> None:
+        headers = {"X-Token": self._token()}
+        self.assertEqual(self.client.get("/products", headers=headers).status_code, 200)
+        response = self.client.post("/auth/logout", headers=headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"message": "Logged out"})
+        self.assertEqual(self.client.get("/products", headers=headers).status_code, 401)
+
+    def test_logout_requires_authentication(self) -> None:
+        response = self.client.post("/auth/logout")
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json(), {"detail": "Not authenticated"})
+        self.assertEqual(
+            self.client.post("/auth/logout", headers={"X-Token": "invalid"}).status_code,
+            401,
+        )
+
+    def test_logout_via_bearer_invalidates_token(self) -> None:
+        token = self._token()
+        headers = {"Authorization": f"Bearer {token}"}
+        self.assertEqual(self.client.post("/auth/logout", headers=headers).status_code, 200)
+        self.assertEqual(self.client.get("/products", headers={"X-Token": token}).status_code, 401)
+
+    def test_logout_twice_is_rejected(self) -> None:
+        headers = {"X-Token": self._token()}
+        self.assertEqual(self.client.post("/auth/logout", headers=headers).status_code, 200)
+        response = self.client.post("/auth/logout", headers=headers)
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json(), {"detail": "Invalid or expired token"})
+
+    def test_logout_only_invalidates_current_token(self) -> None:
+        first, second = self._token(), self._token()
+        self.assertEqual(
+            self.client.post("/auth/logout", headers={"X-Token": first}).status_code, 200
+        )
+        self.assertEqual(
+            self.client.get("/products", headers={"X-Token": first}).status_code, 401
+        )
+        self.assertEqual(
+            self.client.get("/products", headers={"X-Token": second}).status_code, 200
+        )
 
     def test_products_requires_token(self) -> None:
         response = self.client.get("/products")

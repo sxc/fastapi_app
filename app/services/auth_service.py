@@ -1,3 +1,4 @@
+import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -6,12 +7,16 @@ from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
-DEMO_USERS: dict[str, str] = {"admin": "secret"}
+from app.database import SessionLocal
+from app.db_models import UserDB
+
+issued_tokens = {}
+
 TOKEN_TTL_SECONDS = 3600
+PBKDF2_ITERATIONS = 120_000
 
 ADMIN_ROLE = "admin"
 DEFAULT_ROLE = "viewer"
-USER_ROLES: dict[str, str] = {"admin": ADMIN_ROLE}
 
 bearer_scheme = HTTPBearer(auto_error=False)
 tokens: dict[str, tuple[str, datetime]] = {}
@@ -40,11 +45,31 @@ def unauthorized(detail: str) -> HTTPException:
     )
 
 
-def authenticate_user(username: str, password: str) -> bool:
-    expected_password = DEMO_USERS.get(username)
-    if expected_password is None:
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS)
+    return f"{salt.hex()}:{digest.hex()}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        salt_hex, digest_hex = stored.split(":", 1)
+        salt = bytes.fromhex(salt_hex)
+        expected = bytes.fromhex(digest_hex)
+    except (ValueError, TypeError):
         return False
-    return secrets.compare_digest(password.encode("utf-8"), expected_password.encode("utf-8"))
+    actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS)
+    return secrets.compare_digest(actual, expected)
+
+
+_DUMMY_HASH = hash_password("unused-dummy-password")
+
+
+def authenticate_user(username: str, password: str) -> bool:
+    with SessionLocal() as db:
+        row = db.query(UserDB).filter_by(username=username).first()
+        stored = row.password_hash if row is not None else _DUMMY_HASH
+        return verify_password(password, stored)
 
 
 def create_token(username: str) -> str:
@@ -65,13 +90,36 @@ def get_token_user(token: str) -> Optional[str]:
     return username
 
 
+def _extract_token(
+    x_token: Optional[str],
+    credentials: Optional[HTTPAuthorizationCredentials],
+) -> Optional[str]:
+    """X-Token 优先，其次 Bearer；认证与 logout 共用同一优先级。"""
+    token = x_token
+    if token is None and credentials is not None and credentials.scheme.lower() == "bearer":
+        token = credentials.credentials
+    return token
+
+
+def get_request_token(
+    x_token: Optional[str] = Header(default=None, alias="X-Token"),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+) -> Optional[str]:
+    """以依赖形式暴露原始 token，供 logout 吊销。"""
+    return _extract_token(x_token, credentials)
+
+
+def revoke_token(token: Optional[str]) -> None:
+    """立即让 token 失效；token 不存在或已过期时是空操作。"""
+    if token is not None:
+        tokens.pop(token, None)
+
+
 def get_current_user(
     x_token: Optional[str] = Header(default=None, alias="X-Token"),
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
 ) -> CurrentUser:
-    token = x_token
-    if token is None and credentials is not None and credentials.scheme.lower() == "bearer":
-        token = credentials.credentials
+    token = _extract_token(x_token, credentials)
     if token is None:
         raise unauthorized("Not authenticated")
     username = get_token_user(token)
@@ -81,8 +129,10 @@ def get_current_user(
 
 
 def get_user_role(username: str) -> str:
-    """未配置角色的用户一律视为 viewer：默认拒绝，别让漏配意外拿到 admin。"""
-    return USER_ROLES.get(username, DEFAULT_ROLE)
+    """用户与角色都来自 users 表；查不到的用户一律视为 viewer（默认拒绝）。"""
+    with SessionLocal() as db:
+        row = db.query(UserDB).filter_by(username=username).first()
+        return row.role if row is not None else DEFAULT_ROLE
 
 
 def require_admin(

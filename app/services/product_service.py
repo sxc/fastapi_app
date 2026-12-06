@@ -30,9 +30,12 @@ def create_product(product: ProductCreate) -> Product:
         return _to_product(row)
 
 
-def list_products() -> List[Product]:
+def list_products(skip: int = 0, limit: Optional[int] = None) -> List[Product]:
     with SessionLocal() as db:
-        rows = db.query(ProductDB).order_by(ProductDB.id).all()
+        query = db.query(ProductDB).order_by(ProductDB.id).offset(skip)
+        if limit is not None:
+            query = query.limit(limit)
+        rows = query.all()
         return [_to_product(row) for row in rows]
 
 

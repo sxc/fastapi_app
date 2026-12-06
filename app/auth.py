@@ -1,9 +1,7 @@
 from app.services.auth_service import (
     ADMIN_ROLE,
     DEFAULT_ROLE,
-    DEMO_USERS,
     TOKEN_TTL_SECONDS,
-    USER_ROLES,
     CurrentUser,
     LoginRequest,
     TokenResponse,
@@ -12,9 +10,11 @@ from app.services.auth_service import (
     create_token,
     get_current_user,
     get_current_user_from_header,
+    get_request_token,
     get_token_user,
     get_user_role,
     require_admin,
+    revoke_token,
     tokens,
     unauthorized,
 )
@@ -22,9 +22,7 @@ from app.services.auth_service import (
 __all__ = [
     "ADMIN_ROLE",
     "DEFAULT_ROLE",
-    "DEMO_USERS",
     "TOKEN_TTL_SECONDS",
-    "USER_ROLES",
     "CurrentUser",
     "LoginRequest",
     "TokenResponse",
@@ -33,9 +31,11 @@ __all__ = [
     "create_token",
     "get_current_user",
     "get_current_user_from_header",
+    "get_request_token",
     "get_token_user",
     "get_user_role",
     "require_admin",
+    "revoke_token",
     "tokens",
     "unauthorized",
 ]

@@ -7,9 +7,14 @@ import unittest
 from fastapi import HTTPException
 
 from app.auth import CurrentUser, get_user_role, require_admin
+from app.database import init_db
 
 
 class AdminDeleteGuardTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        init_db()
+
     def test_admin_role_passes(self):
         user = CurrentUser(username="admin")
         self.assertEqual(require_admin(user), user)

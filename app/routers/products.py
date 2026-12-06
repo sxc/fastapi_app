@@ -1,6 +1,6 @@
-from typing import List
+from typing import List, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from app.auth import get_current_user, require_admin
@@ -16,8 +16,11 @@ def create_product(product: ProductCreate) -> Product:
 
 
 @router.get("/products", response_model=List[Product])
-def list_products() -> List[Product]:
-    return product_service.list_products()
+def list_products(
+    skip: int = Query(0, ge=0),
+    limit: Optional[int] = Query(None, ge=1),
+) -> List[Product]:
+    return product_service.list_products(skip=skip, limit=limit)
 
 
 @router.get("/products/stream")
